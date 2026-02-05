@@ -8,7 +8,9 @@ import {
   fetchAllChains, 
   fetchTokensForChain, 
   fetchAvailableDestinations, 
-  filterTokensForDestination 
+  filterTokensForDestination,
+  getSnowbridgeEnv,
+  setSnowbridgeEnv
 } from '../services/chainServices'; 
 
 import { findRoute } from '../features/transfer/logic/pathfinder';
@@ -86,8 +88,9 @@ const GlassDropdown: React.FC<GlassDropdownProps> = ({ label, options, value, on
 
 const TransferPage: React.FC = () => {
   // State
+  const [snowbridgeEnv, setSnowbridgeEnvState] = useState(getSnowbridgeEnv());
   const [allChains, setAllChains] = useState<Chain[]>([]);
-  const [availableDestChains, setAvailableDestChains] = useState<Chain[]>([]); // FIX: State pre destinations
+  const [availableDestChains, setAvailableDestChains] = useState<Chain[]>([]);
   const [sourceTokens, setSourceTokens] = useState<Token[]>([]);
   const [visibleTokens, setVisibleTokens] = useState<Token[]>([]);
   const [destTokens, setDestTokens] = useState<Token[]>([]);
@@ -105,11 +108,20 @@ const TransferPage: React.FC = () => {
   const [route, setRoute] = useState<any | null>(null);
   const { executeRoute, status, currentStepIndex, error, reset } = useTransferExecutor();
    
-  const { connect: connectEvm, account: evmAccount } = useEvmWallet();
-  const { connect: connectSub, selectedAccount: subAccount } = useSubstrateWallet();
-
+ const { connect: connectEvm, account: evmAccount, signer: evmSigner } = useEvmWallet();
+ const { connect: connectSub, selectedAccount: subAccount } = useSubstrateWallet();
+ 
   // 1. Init Chains with Error Handling
   useEffect(() => {
+    setAllChains([]);
+    setAvailableDestChains([]);
+    setSourceTokens([]);
+    setVisibleTokens([]);
+    setDestTokens([]);
+    setSourceChain(null);
+    setDestChain(null);
+    setSourceToken(null);
+    setDestToken(null);
     const init = async () => {
       try {
         setIsLoadingChains(true);
@@ -124,7 +136,7 @@ const TransferPage: React.FC = () => {
       }
     };
     init();
-  }, []);
+  }, [snowbridgeEnv]);
 
   // 2. Load Destinations (FIX for .map error)
   useEffect(() => {
@@ -192,13 +204,18 @@ const TransferPage: React.FC = () => {
     calculateRoute();
   }, [sourceChain, destChain, sourceToken, destToken, amount, evmAccount, subAccount]);
 
-  const handleSwap = () => {
-    if (!route || !sourceChain || !destChain) return;
-    let recipient = destChain.type === 'evm' ? evmAccount : subAccount?.address;
-    if (!recipient) { alert("Connect destination wallet first!"); return; }
-    // @ts-ignore
-    executeRoute(route, recipient); 
-  };
+  const handleSwap = async () => {
+  if (!route || !sourceChain || !destChain) return;
+
+  const recipient = destChain.type === 'evm' ? evmAccount : subAccount?.address;
+  if (!recipient) { alert("Connect destination wallet first!"); return; }
+
+  await executeRoute(route, recipient, {
+    evmSigner,
+    substrateAccount: subAccount,
+  });
+};
+
 
   const sourceOptions = allChains.map(c => ({ value: c.uniqueId, label: c.name, isTestnet: c.isTestnet }));
   const destOptions = availableDestChains.map(c => ({ value: c.uniqueId, label: c.name, isTestnet: c.isTestnet }));
@@ -208,6 +225,25 @@ const TransferPage: React.FC = () => {
     <div className="page-container">
       <h1 className="page-title">Unified Bridge</h1>
       <div className="panel">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+          <div style={{ fontSize: '0.9rem', color: 'var(--text-muted)' }}>Snowbridge Environment</div>
+          <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <button
+              className="submit-btn"
+              style={{ background: snowbridgeEnv === 'paseo_sepolia' ? '#f59e0b' : '#1f2937', padding: '0.4rem 0.8rem' }}
+              onClick={() => { setSnowbridgeEnv('paseo_sepolia'); setSnowbridgeEnvState('paseo_sepolia'); }}
+            >
+              Testnet
+            </button>
+            <button
+              className="submit-btn"
+              style={{ background: snowbridgeEnv === 'polkadot_mainnet' ? '#10b981' : '#1f2937', padding: '0.4rem 0.8rem' }}
+              onClick={() => { setSnowbridgeEnv('polkadot_mainnet'); setSnowbridgeEnvState('polkadot_mainnet'); }}
+            >
+              Mainnet
+            </button>
+          </div>
+        </div>
         {isLoadingChains ? (
           <div className="loading-wrapper"><span className="loading-dots">Loading chains...</span></div>
         ) : (
